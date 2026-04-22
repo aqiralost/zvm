@@ -37,17 +37,6 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: codeberg-small
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - x86_64-linux
-          - aarch64-linux
-          - riscv64-linux
-          - x86_64-macos
-          - aarch64-macos
-          - x86_64-windows
-          - aarch64-windows
     steps:
       - uses: actions/checkout@v4
 
@@ -56,37 +45,25 @@ jobs:
         with:
           version: 0.15.2
 
-      - name: Build ${{ matrix.target }}
-        run: zig build -Doptimize=ReleaseSafe -Dtarget=${{ matrix.target }}
+      - name: Build x86_64-linux
+        run: zig build -Doptimize=ReleaseSafe -Dtarget=x86_64-linux
 
       - name: Package
-        id: pkg
         run: |
           set -eu
           mkdir -p dist
-          target='${{ matrix.target }}'
-          case "$target" in
-            *windows*)
-              ( cd zig-out/bin && zip -q "../../dist/zvm-$target.zip" zvm.exe zvm-proxy.exe )
-              echo "asset=zvm-$target.zip" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              tar -czf "dist/zvm-$target.tar.gz" -C zig-out/bin zvm zvm-proxy
-              echo "asset=zvm-$target.tar.gz" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
+          tar -czf "dist/zvm-x86_64-linux.tar.gz" -C zig-out/bin zvm zvm-proxy
+          ( cd dist && sha256sum "zvm-x86_64-linux.tar.gz" > SHA256SUMS )
 
       - name: Upload to release
         env:
           TOKEN: ${{ secrets.RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          ASSET: ${{ steps.pkg.outputs.asset }}
         run: |
           set -eu
           API="https://codeberg.org/api/v1/repos/$REPO"
 
-          # Ensure release exists (idempotent: 201 created or 409 already exists)
           curl -sS -o /dev/null -w "create: %{http_code}\n" \
             -X POST \
             -H "Authorization: token $TOKEN" \
@@ -94,15 +71,16 @@ jobs:
             "$API/releases" \
             -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"draft\":false,\"prerelease\":false}" || true
 
-          # Get release ID
           REL_ID=$(curl -sS -H "Authorization: token $TOKEN" \
             "$API/releases/tags/$TAG" \
-            | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+            | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
           echo "release id: $REL_ID"
 
-          # Upload asset
-          curl -sS -o /dev/null -w "upload %{http_code}\n" \
-            -X POST \
-            -H "Authorization: token $TOKEN" \
-            "$API/releases/$REL_ID/assets?name=$ASSET" \
-            -F "attachment=@dist/$ASSET"
+          for f in dist/*; do
+            name=$(basename "$f")
+            curl -sS -o /dev/null -w "upload $name: %{http_code}\n" \
+              -X POST \
+              -H "Authorization: token $TOKEN" \
+              "$API/releases/$REL_ID/assets?name=$name" \
+              -F "attachment=@$f"
+          done
