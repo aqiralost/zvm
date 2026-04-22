@@ -66,10 +66,7 @@ const Context = struct {
         for (dirs) |sub| {
             const path = try std.fs.path.join(self.allocator, &.{ self.zvm_dir, sub });
             defer self.allocator.free(path);
-            std.fs.makeDirAbsolute(path) catch |err| switch (err) {
-                error.PathAlreadyExists => {},
-                else => return err,
-            };
+            try std.fs.cwd().makePath(path);
         }
     }
 
