@@ -6,7 +6,7 @@ set -eu
 ZVM_DIR="${ZVM_DIR:-$HOME/.zvm}"
 REPO_OWNER="Turrain"
 REPO_NAME="zvm"
-REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}"
+REPO_URL="https://codeberg.org/${REPO_OWNER}/${REPO_NAME}"
 RELEASE_TAG="${ZVM_RELEASE_TAG:-latest}"
 
 info()  { printf '  \033[32m%s\033[0m %s\n' "$1" "$2"; }
