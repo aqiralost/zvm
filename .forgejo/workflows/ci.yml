@@ -33,10 +33,41 @@ jobs:
           ./zig-out/bin/zvm help
           ./zig-out/bin/zvm env --json
 
-  release:
+  release-prepare:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    runs-on: codeberg-medium
+    runs-on: codeberg-tiny
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create empty release
+        uses: https://code.forgejo.org/actions/forgejo-release@v2
+        with:
+          direction: upload
+          url: https://codeberg.org
+          repo: ${{ github.repository }}
+          tag: ${{ github.ref_name }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          release-dir: dist
+
+      - name: Placeholder
+        run: mkdir -p dist && echo "placeholder" > dist/.keep || true
+
+  release-build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release-prepare
+    runs-on: codeberg-small
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-linux
+          - aarch64-linux
+          - riscv64-linux
+          - x86_64-macos
+          - aarch64-macos
+          - x86_64-windows
+          - aarch64-windows
     steps:
       - uses: actions/checkout@v4
 
@@ -45,38 +76,26 @@ jobs:
         with:
           version: 0.15.2
 
-      - name: Cross-compile for all targets
+      - name: Build ${{ matrix.target }}
+        run: zig build -Doptimize=ReleaseSafe -Dtarget=${{ matrix.target }}
+
+      - name: Package
         run: |
           set -eu
           mkdir -p dist
-          for target in \
-            x86_64-linux \
-            aarch64-linux \
-            riscv64-linux \
-            x86_64-macos \
-            aarch64-macos \
-            x86_64-windows \
-            aarch64-windows; do
-            echo "Building $target"
-            zig build -Doptimize=ReleaseSafe -Dtarget=$target
-            case "$target" in
-              *windows*)
-                ( cd zig-out/bin && zip -q "../../dist/zvm-$target.zip" zvm.exe zvm-proxy.exe )
-                ;;
-              *)
-                tar -czf "dist/zvm-$target.tar.gz" -C zig-out/bin zvm zvm-proxy
-                ;;
-            esac
-            rm -rf zig-out
-          done
+          target='${{ matrix.target }}'
+          case "$target" in
+            *windows*)
+              ( cd zig-out/bin && zip -q "../../dist/zvm-$target.zip" zvm.exe zvm-proxy.exe )
+              ( cd dist && sha256sum "zvm-$target.zip" > "zvm-$target.zip.sha256" )
+              ;;
+            *)
+              tar -czf "dist/zvm-$target.tar.gz" -C zig-out/bin zvm zvm-proxy
+              ( cd dist && sha256sum "zvm-$target.tar.gz" > "zvm-$target.tar.gz.sha256" )
+              ;;
+          esac
 
-      - name: Generate SHA256SUMS
-        run: |
-          cd dist
-          sha256sum * > SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Release
+      - name: Upload to release
         uses: https://code.forgejo.org/actions/forgejo-release@v2
         with:
           direction: upload
