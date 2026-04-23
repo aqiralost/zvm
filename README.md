@@ -64,6 +64,68 @@ After install, restart your shell (or `source` your profile) and run:
 zvm install stable
 ```
 
+### Nix / NixOS
+
+A Nix flake is included. Zig 0.15 (`zig_0_15`) from `nixos-unstable` is used
+to build, and the package is sandboxed -- no `~/.zvm` is touched at build
+time.
+
+```sh
+# one-off run
+nix run git+https://codeberg.org/Turrain/zvm
+
+# install into your user profile
+nix profile install git+https://codeberg.org/Turrain/zvm
+
+# development shell with Zig + minisign
+nix develop git+https://codeberg.org/Turrain/zvm
+
+# in a checkout
+nix build
+./result/bin/zvm --version
+```
+
+The flake exposes:
+
+| Output | Description |
+|--------|-------------|
+| `packages.<system>.zvm` (and `.default`) | The `zvm` + `zvm-proxy` derivation |
+| `apps.<system>.{zvm,zvm-proxy,default}` | Runnable apps for `nix run` |
+| `devShells.<system>.default` | Zig + minisign for hacking on zvm |
+| `overlays.default` | Adds `pkgs.zvm` to a nixpkgs instance |
+| `formatter.<system>` | `nixfmt-rfc-style` |
+
+To use the overlay in your system or home-manager config:
+
+```nix
+{
+  inputs.zvm.url = "git+https://codeberg.org/Turrain/zvm";
+  outputs = { self, nixpkgs, zvm, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [
+        ({ pkgs, ... }: {
+          nixpkgs.overlays = [ zvm.overlays.default ];
+          environment.systemPackages = [ pkgs.zvm ];
+        })
+      ];
+    };
+  };
+}
+```
+
+Without flakes (channel-based Nix), `default.nix` and `shell.nix` are
+provided too:
+
+```sh
+nix-build               # builds the package
+nix-shell               # drops into the dev shell
+nix-env -if .           # installs into your profile
+```
+
+Note: the `install.sh` script detects NixOS and refuses to install a
+prebuilt FHS binary (it would fail to find the dynamic linker). It will
+print the `nix` commands above instead.
+
 ### Manual install from source (requires Zig 0.15+)
 
 ```sh

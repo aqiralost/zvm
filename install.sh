@@ -6,13 +6,42 @@ set -eu
 ZVM_DIR="${ZVM_DIR:-$HOME/.zvm}"
 REPO_OWNER="Turrain"
 REPO_NAME="zvm"
-REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}"
+REPO_URL="https://codeberg.org/${REPO_OWNER}/${REPO_NAME}"
 RELEASE_TAG="${ZVM_RELEASE_TAG:-latest}"
 
 info()  { printf '  \033[32m%s\033[0m %s\n' "$1" "$2"; }
 warn()  { printf '  \033[33m%s\033[0m %s\n' "$1" "$2"; }
 err()   { printf '  \033[31m%s\033[0m %s\n' "$1" "$2" >&2; }
 die()   { err "error:" "$1"; exit 1; }
+
+detect_nixos() {
+    [ -f /etc/NIXOS ] || [ -d /etc/nixos ]
+}
+
+print_nixos_help() {
+    cat <<EOF
+  NixOS detected. Prebuilt FHS binaries don't run unpatched on NixOS
+  because the dynamic linker lives at a Nix-store path, not /lib64.
+
+  Use the flake instead:
+
+    # one-off run
+    nix run git+${REPO_URL}
+
+    # install into your user profile
+    nix profile install git+${REPO_URL}
+
+    # development shell with Zig + minisign
+    nix develop git+${REPO_URL}
+
+  Or add the flake to your system / home-manager config via the
+  exposed overlay (\`overlays.default\`) or package
+  (\`packages.\${system}.zvm\`).
+
+  To force this installer anyway (will likely fail at runtime),
+  re-run with ZVM_FORCE_INSTALL=1.
+EOF
+}
 
 detect_platform() {
     OS="$(uname -s)"
@@ -162,6 +191,13 @@ add_to_path() {
 main() {
     info "zvm:" "Zig Version Manager installer"
     echo
+
+    if detect_nixos && [ -z "${ZVM_FORCE_INSTALL:-}" ]; then
+        info "nixos:" "detected NixOS"
+        echo
+        print_nixos_help
+        exit 0
+    fi
 
     detect_platform
     info "platform:" "$PLATFORM"
